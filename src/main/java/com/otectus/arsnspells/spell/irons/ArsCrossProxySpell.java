@@ -10,6 +10,7 @@ import io.redspace.ironsspellbooks.api.spells.AbstractSpell;
 import io.redspace.ironsspellbooks.api.spells.CastSource;
 import io.redspace.ironsspellbooks.api.spells.CastType;
 import io.redspace.ironsspellbooks.api.spells.SpellRarity;
+import io.redspace.ironsspellbooks.api.util.Utils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
@@ -91,14 +92,44 @@ public class ArsCrossProxySpell extends AbstractSpell {
         if (level.isClientSide() || !(entity instanceof ServerPlayer player)) {
             return;
         }
-        ItemStack book = playerMagicData.getPlayerCastingItem();
-        if (book == null || book.isEmpty()) {
+        Carrier carrier = resolveCastingBook(player, playerMagicData);
+        if (carrier == null) {
             return;
         }
-        Optional<CrossModSpell> entry = CrossModSpellComponents.findEntryByProxyPoolId(book, poolId);
-        if (entry.isEmpty() || entry.get().arsSpellTag().isEmpty()) {
+        ItemStack book = carrier.book();
+        CrossModSpell entry = carrier.entry();
+        if (entry.arsSpellTag().isEmpty()) {
             return;
         }
-        CrossCastingHandler.castArsSpell(player, book, entry.get());
+        CrossCastingHandler.castArsSpell(player, book, entry);
     }
+
+    /**
+     * Resolve the stack carrying this proxy's entry. Iron's does not always expose
+     * a spellbook equipped through its spellbook slot as the casting item.
+     */
+    private Carrier resolveCastingBook(ServerPlayer player, MagicData magicData) {
+        Carrier carrier = carrierOf(magicData.getPlayerCastingItem());
+        if (carrier != null) {
+            return carrier;
+        }
+        carrier = carrierOf(Utils.getPlayerSpellbookStack(player));
+        if (carrier != null) {
+            return carrier;
+        }
+        carrier = carrierOf(player.getMainHandItem());
+        return carrier != null ? carrier : carrierOf(player.getOffhandItem());
+    }
+
+    /** Return a candidate only when it carries this proxy's matching pool entry. */
+    private Carrier carrierOf(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) {
+            return null;
+        }
+        Optional<CrossModSpell> entry =
+            CrossModSpellComponents.findEntryByProxyPoolId(stack, poolId);
+        return entry.isEmpty() ? null : new Carrier(stack, entry.get());
+    }
+
+    private record Carrier(ItemStack book, CrossModSpell entry) {}
 }
